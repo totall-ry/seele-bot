@@ -1,0 +1,30 @@
+# Fly.io deployment config
+# Run: fly launch --no-deploy (then edit this), then fly deploy
+app = "seele-bot"  # Change to unique name
+primary_region = "sin"  # Singapore
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  GEMINI_MODEL = "gemini-3.8-flash"
+  TIMEZONE = "Asia/Singapore"
+  PYTHONUNBUFFERED = "1"
+
+# Set secrets via: fly secrets set DISCORD_TOKEN=... GEMINI_API_KEYS=... LOVER_USER_ID=...
+
+[processes]
+  app = "python bot.py"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = true
+  auto_start_machines = true
+  min_machines_running = 0
+
+# For always-on (free allowance covers 3 shared-cpu VMs 24/7):
+# [services]
+#   [services.ports]
+#     handlers = ["http"]
+#     port = 8080

@@ -1,0 +1,22 @@
+# Render deployment config (render.yaml)
+# Push this repo to GitHub, then connect to Render
+services:
+  - type: worker
+    name: seele-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # Free tier spins down after 15 min inactivity
+    # For always-on, upgrade to paid or use a cron job to ping it
+    envVars:
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: GEMINI_API_KEYS
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: TIMEZONE
+        value: Asia/Singapore
+      - key: LOVER_USER_ID
+        sync: false
+      - key: PYTHONUNBUFFERED
+        value: "1"

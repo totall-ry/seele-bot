@@ -1,0 +1,17 @@
+# Railway deployment config
+[build]
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/"
+healthcheckTimeout = 300
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
+
+# Environment variables (set these in Railway dashboard instead)
+# DISCORD_TOKEN=...
+# GEMINI_API_KEYS=...
+# GEMINI_MODEL=gemini-3.8-flash
+# TIMEZONE=Asia/Singapore
+# LOVER_USER_ID=...
