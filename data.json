@@ -92,6 +92,22 @@
       {
         "role": "user",
         "text": "Ryuuiko: Hi baby"
+      },
+      {
+        "role": "user",
+        "text": "Ryuuiko: Hi cutie pie"
+      },
+      {
+        "role": "user",
+        "text": "Ryuuiko: Hmmmmm"
+      },
+      {
+        "role": "user",
+        "text": "Ryuuiko: Hmmmm"
+      },
+      {
+        "role": "user",
+        "text": "Ryuuiko: @Seele"
       }
     ],
     "notes": [],
@@ -99,8 +115,8 @@
     "users": {
       "619804907825922061": {
         "name": "Ryuuiko",
-        "n": 15,
-        "t": 1796408045.9140468
+        "n": 19,
+        "t": 1796412191.2035983
       }
     },
     "chime": 0.06,
@@ -111,7 +127,7 @@
     "tz": "UTC",
     "sleep_start": 1,
     "sleep_end": 8,
-    "last_activity": 1796408045.9140468,
+    "last_activity": 1796412191.2035983,
     "last_bot": 1794144261.9322612,
     "last_bot_ids": [
       1568979506885034187,

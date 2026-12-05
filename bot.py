@@ -16,6 +16,7 @@ from discord import app_commands
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from openai import AsyncOpenAI
 
 import media
 import persona
@@ -44,8 +45,25 @@ DEBOUNCE = float(os.getenv("DEBOUNCE_SECONDS", "2.5"))
 READ_MIN = float(os.getenv("READ_DELAY_MIN", "0.6"))
 READ_MAX = float(os.getenv("READ_DELAY_MAX", "1.8"))
 TYPING_WPM = float(os.getenv("TYPING_WPM", "60"))
-RATE_LIMIT = int(os.getenv("RATE_LIMIT_PER_MIN", "10"))  # max Seele replies per channel per minute
+RATE_LIMIT = int(os.getenv("RATE_LIMIT_PER_MIN", "10"))
 DATA_FILE = "data.json"
+
+# OpenRouter config (free fallback - Gemini, GPT-4o, Claude, Llama Vision)
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemini-1.5-flash")
+OPENROUTER_FALLBACK_MODELS = [
+    "google/gemini-1.5-flash",
+    "openai/gpt-4o-mini",
+    "anthropic/claude-3.5-sonnet",
+    "meta-llama/llama-3.2-11b-vision-instruct",
+    "qwen/qwen-2-vl-72b-instruct",
+]
+openrouter_client = None
+if OPENROUTER_API_KEY:
+    openrouter_client = AsyncOpenAI(
+        api_key=OPENROUTER_API_KEY,
+        base_url="https://openrouter.ai/api/v1",
+    )
 
 # OOC (out of character) detection
 OOC_RE = re.compile(r"^\(\(.*\)\)$", re.DOTALL)
@@ -303,7 +321,21 @@ async def generate(cs: dict, is_dm: bool, extra: Optional[str], media_parts: lis
     system = persona.build_system_prompt(cs, is_dm, ctx)
     last_error = None
     dropped = False
-    for attempt in range(len(clients) + 3):
+    consecutive_503 = 0
+    
+    # Build messages for OpenAI-compatible API (OpenRouter)
+    def build_openrouter_messages(history: list, extra: Optional[str], media_parts: list):
+        messages = [{"role": "system", "content": system}]
+        for m in history:
+            messages.append({"role": m["role"], "content": m["text"]})
+        if extra:
+            messages.append({"role": "user", "content": extra})
+        # Note: media_parts handling for OpenRouter would need conversion
+        # For now, we skip media on OpenRouter fallback
+        return messages
+    
+    # Try Gemini first
+    for attempt in range(len(clients) + 5):
         mp = [] if dropped else media_parts
         ex = extra
         if dropped and media_parts:
@@ -320,6 +352,7 @@ async def generate(cs: dict, is_dm: bool, extra: Optional[str], media_parts: lis
             )
             if not resp.text:
                 log.warning("Empty Gemini reply (possibly blocked): %s", getattr(resp, "prompt_feedback", None))
+            consecutive_503 = 0
             return (resp.text or "").strip()
         except Exception as e:
             s = str(e)
@@ -327,16 +360,55 @@ async def generate(cs: dict, is_dm: bool, extra: Optional[str], media_parts: lis
                 log.info("Disabling thinking config due to error: %s", s[:100])
                 use_thinking_config = False
                 continue
+            
+            is_503 = "503" in s or "UNAVAILABLE" in s.upper() or "high demand" in s.lower()
             quota = "429" in s or "RESOURCE_EXHAUSTED" in s or "quota" in s.lower()
-            if media_parts and not dropped and not quota:
+            
+            if media_parts and not dropped and not quota and not is_503:
                 log.warning("Gemini rejected media, retrying without: %s", s[:200])
                 dropped = True
                 continue
+            
             last_error = e
             log.error("[gemini key #%d] %s", key_index + 1, s[:300])
+            
+            if is_503:
+                consecutive_503 += 1
+                wait_time = min(2 ** consecutive_503, 30)
+                log.warning("Gemini 503 (high demand), waiting %.1fs before retry (attempt %d)", wait_time, consecutive_503)
+                await asyncio.sleep(wait_time)
+            else:
+                consecutive_503 = 0
+                await asyncio.sleep(1.0)
+            
             key_index = (key_index + 1) % len(clients)
-            await asyncio.sleep(1.0)
-    raise last_error or RuntimeError("Gemini request failed")
+    
+    # Gemini exhausted - try OpenRouter fallback
+    if openrouter_client:
+        log.info("Gemini exhausted, trying OpenRouter fallback...")
+        for model in OPENROUTER_FALLBACK_MODELS:
+            try:
+                messages = build_openrouter_messages(cs["history"], extra, [])
+                resp = await openrouter_client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    temperature=1.0,
+                    max_tokens=700,
+                    extra_headers={
+                        "HTTP-Referer": "https://github.com/totall-ry/seele-bot",
+                        "X-Title": "Seele Discord Bot",
+                    }
+                )
+                text = resp.choices[0].message.content
+                if text:
+                    log.info("OpenRouter fallback succeeded with %s", model)
+                    return text.strip()
+            except Exception as e:
+                log.warning("OpenRouter %s failed: %s", model, str(e)[:200])
+                continue
+    
+    log.error("All providers (Gemini + OpenRouter) exhausted")
+    return "[SKIP]"
 
 
 def split_message(text: str, limit: int = 1900):
